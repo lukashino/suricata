@@ -1123,7 +1123,7 @@ void AffinityCpusSubtract(ThreadsAffinityType *mod_taf, ThreadsAffinityType *sta
  * \brief Helper function to reset affinity state for unit tests
  * This properly clears CPU sets without destroying initialized mutexes
  */
-static void ResetAffinityForTest(void)
+void AffinityReset(void)
 {
     thread_affinity_init_done = 0;
     for (int i = 0; i < MAX_CPU_SET; i++) {
@@ -1177,7 +1177,7 @@ static void ResetAffinityForTest(void)
  */
 static void AffinityTestDeinit(void)
 {
-    ResetAffinityForTest();
+    AffinityReset();
     SCConfDeInit();
     SCConfRestoreContextBackup();
     UtilCpuSetNumProcessorsForTests(0, 0, 0);
@@ -1836,7 +1836,7 @@ static int ThreadingAffinityTest24(void)
  */
 static int ThreadingAffinityTest25(void)
 {
-    UtSetTestCleanup(ResetAffinityForTest);
+    UtSetTestCleanup(AffinityReset);
 
     ThreadsAffinityType *parent = AffinityTypeGetOrCreateByIfaceOrCpuset("worker-cpu-set", NULL);
     FAIL_IF(parent == NULL);
