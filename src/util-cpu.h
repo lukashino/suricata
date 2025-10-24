@@ -39,4 +39,19 @@ uint64_t UtilCpuGetTicks(void);
 
 void UtilCpuEnableSparcMisalignEmulation(void);
 
+#ifdef UNITTESTS
+/** \brief Number of CPUs simulated by the unit tests.
+ *
+ * Tests that depend on the CPU layout use this fixed count so that they
+ * behave the same regardless of the machine they run on. */
+#define UTIL_CPU_UT_NUM_CPUS 4
+
+/** \brief Simulate the CPUs of the system.
+ *  \param allowed CPUs of the process CPU affinity mask, bit 0 is CPU 0;
+ *                 0 if the mask is not known
+ *
+ *  0 as the CPU counts restores the system values. */
+void UtilCpuSetNumProcessorsForTests(uint16_t configured, uint16_t online, uint64_t allowed);
+#endif
+
 #endif /* SURICATA_UTIL_CPU_H */
