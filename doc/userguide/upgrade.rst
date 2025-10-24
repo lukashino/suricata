@@ -246,6 +246,8 @@ Other Changes
   ``threading.cpu-affinity`` CPU number the system does not have, an unknown
   CPU set name or a malformed CPU range, mode, priority or thread count, also
   in the ``interface-specific-cpu-set`` of an interface that is not used.
+- A CPU number the system does not have in the AF_PACKET ``xdp-cpu-redirect``
+  list disables the XDP CPU redirect, with a warning.
 
 Changes for Library Users and Plugin Developers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
