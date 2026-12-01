@@ -106,7 +106,7 @@ direction is received on the other interface.
         #vdev: 'net_bonding0,mode=0,slave=0000:04:00.0,slave=0000:04:00.1'
 
       # DPDK capture support
-      # RX queues (and TX queues in IPS mode) are assigned to cores in 1:1 ratio
+      # RX queues (and TX queues, if any) are assigned to cores in 1:1 ratio
       interfaces:
         - interface: net_bonding0 # PCIe address of the NIC port
           # Threading: possible values are either "auto" or number of threads
@@ -200,13 +200,17 @@ node properties.
 This will allow Suricata to automatically set the sizes of individual properties
 according to the best-effort calculation based on the NIC capabilities.
 For example, receive (RX) descriptors are calculated based on the maximal
-"power of 2" that is lower or equal to the number of descriptors supported
-by the NIC. Number of TX descriptors depends on the configured ``copy-mode``.
-IDS (none) mode uses no TX descriptors and does not create any TX queues by
-default. IPS and TAP mode uses the same number of TX descriptors as RX
-descriptors.
-The number of mempool and its cache is then derived from the count of
-descriptors.
+"power of 2" that is lower or equal to the maximal number of descriptors
+supported by the NIC. Number of TX descriptors depends on the configured
+``copy-mode``.
+IPS and TAP mode also aim to maximalize the number of TX descriptors.
+Even though IDS (none) mode does not transmit packets, some NICs do not start
+without TX queues. One TX queue per thread is therefore still created,
+with 512 TX descriptors, or the closest number the NIC supports.
+No TX queues are created if the NIC has fewer TX queues than configured threads
+or if ``tx-descriptors`` option is set to ``0``.
+The size of the mempool and its cache is then derived from the count of RX and
+TX descriptors.
 
 Rx (and Tx) descriptors are set to the highest possible value to allow more
 buffer room when traffic spikes occur. However, it requires more memory.

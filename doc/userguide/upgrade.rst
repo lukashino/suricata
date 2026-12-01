@@ -213,6 +213,11 @@ Other Changes
   like `alert ip`.
 - ``ldap`` has bound the maximum number of responses per transaction
   to 1024 by default.
+- DPDK interfaces in IDS mode with ``tx-descriptors: auto``
+  now get one TX queue per thread with 512 descriptors, as some NICs (mlx5
+  on DPDK 25.11+) do not start without TX queues.
+  These descriptors count towards the mempool size may slightly increase
+  memory requirements. See :ref:`dpdk-automatic-interface-configuration`.
 - ``http2`` default value for max-streams is now 256 (instead of 4096).
 - ``ftp`` keeps at most 16 preliminary (``1xx``) responses per transaction
   by default, set with ``max-preliminary-responses``. Past the limit, the

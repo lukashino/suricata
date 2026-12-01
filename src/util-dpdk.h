@@ -36,6 +36,7 @@ int32_t DPDKDeviceNameSetSocketID(char *iface_name, int32_t *socket_id);
 
 #ifdef HAVE_DPDK
 const char *DPDKGetPortNameByPortID(uint16_t pid);
+void DPDKLogTxQueuesHint(const char *iface, uint16_t nb_tx_queues, bool sends_pkts);
 #endif /* HAVE_DPDK */
 
 #endif /* UTIL_DPDK_H */

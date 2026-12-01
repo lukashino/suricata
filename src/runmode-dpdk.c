@@ -84,8 +84,8 @@ static int ConfigSetMempoolSize(
         DPDKIfaceConfig *iconf, const char *entry_str, const struct rte_eth_dev_info *dev_info);
 static int ConfigSetMempoolCacheSize(DPDKIfaceConfig *iconf, const char *entry_str);
 static int ConfigSetRxDescriptors(DPDKIfaceConfig *iconf, const char *entry_str, uint16_t max_desc);
-static int ConfigSetTxDescriptors(
-        DPDKIfaceConfig *iconf, const char *entry_str, uint16_t max_desc, bool iface_sends_pkts);
+static int ConfigSetTxDescriptors(DPDKIfaceConfig *iconf, const char *entry_str,
+        const struct rte_eth_dev_info *dev_info, bool iface_sends_pkts);
 static int ConfigSetMtu(DPDKIfaceConfig *iconf, intmax_t entry_int);
 static bool ConfigSetPromiscuousMode(DPDKIfaceConfig *iconf, int entry_bool);
 static bool ConfigSetMulticast(DPDKIfaceConfig *iconf, int entry_bool);
@@ -114,6 +114,7 @@ static void DPDKDerefConfig(void *conf);
 #define DPDK_CONFIG_DEFAULT_MEMPOOL_CACHE_SIZE          "auto"
 #define DPDK_CONFIG_DEFAULT_RX_DESCRIPTORS              "auto"
 #define DPDK_CONFIG_DEFAULT_TX_DESCRIPTORS              "auto"
+#define DPDK_CONFIG_DEFAULT_IDLE_TX_DESCRIPTORS         512
 #define DPDK_CONFIG_DEFAULT_RSS_HASH_FUNCTIONS          RTE_ETH_RSS_IP
 #define DPDK_CONFIG_DEFAULT_MTU                         1500
 #define DPDK_CONFIG_DEFAULT_PROMISCUOUS_MODE            1
@@ -707,10 +708,29 @@ static int ConfigSetRxDescriptors(DPDKIfaceConfig *iconf, const char *entry_str,
     SCReturnInt(0);
 }
 
-static int ConfigSetTxDescriptors(
-        DPDKIfaceConfig *iconf, const char *entry_str, uint16_t max_desc, bool iface_sends_pkts)
+/**
+ * \brief Number of TX descriptors for a port that does not transmit
+ *
+ * Some drivers refuse to configure or start a port without TX queues, so they
+ * are set up in IDS mode too.
+ */
+static uint16_t TxDescriptorsCountIdle(const struct rte_eth_desc_lim *desc_lim)
+{
+    uint32_t nb_desc = MAX(desc_lim->nb_min, DPDK_CONFIG_DEFAULT_IDLE_TX_DESCRIPTORS);
+    if (desc_lim->nb_align > 0) {
+        nb_desc = RTE_ALIGN_MUL_CEIL(nb_desc, desc_lim->nb_align);
+    }
+    if (desc_lim->nb_max > 0) {
+        nb_desc = MIN(nb_desc, desc_lim->nb_max);
+    }
+    return (uint16_t)nb_desc;
+}
+
+static int ConfigSetTxDescriptors(DPDKIfaceConfig *iconf, const char *entry_str,
+        const struct rte_eth_dev_info *dev_info, bool iface_sends_pkts)
 {
     SCEnter();
+    uint16_t max_desc = dev_info->tx_desc_lim.nb_max;
     if (entry_str == NULL || entry_str[0] == '\0') {
         SCLogInfo("%s: number of TX descriptors not found, going with: %s", iconf->iface,
                 DPDK_CONFIG_DEFAULT_TX_DESCRIPTORS);
@@ -720,8 +740,13 @@ static int ConfigSetTxDescriptors(
     if (strcmp(entry_str, "auto") == 0) {
         if (iface_sends_pkts) {
             iconf->nb_tx_desc = (uint16_t)GreatestPowOf2UpTo(max_desc);
-        } else {
+        } else if (iconf->threads > dev_info->max_tx_queues) {
+            SCLogInfo("%s: the device has TX queues for %" PRIu16 " of %" PRIu16
+                      " threads, no TX queues are set up",
+                    iconf->iface, dev_info->max_tx_queues, iconf->threads);
             iconf->nb_tx_desc = 0;
+        } else {
+            iconf->nb_tx_desc = TxDescriptorsCountIdle(&dev_info->tx_desc_lim);
         }
         SCReturnInt(0);
     }
@@ -973,14 +998,13 @@ static int ConfigLoad(DPDKIfaceConfig *iconf, const char *iface)
     bool iface_sends_pkts = ConfigIfaceSendsPkts(copy_mode_str);
     retval = SCConfGetChildValueWithDefault(
                      if_root, if_default, dpdk_yaml.tx_descriptors, &entry_str) != 1
-                     ? ConfigSetTxDescriptors(iconf, DPDK_CONFIG_DEFAULT_TX_DESCRIPTORS,
-                               dev_info.tx_desc_lim.nb_max, iface_sends_pkts)
-                     : ConfigSetTxDescriptors(
-                               iconf, entry_str, dev_info.tx_desc_lim.nb_max, iface_sends_pkts);
+                     ? ConfigSetTxDescriptors(iconf, DPDK_CONFIG_DEFAULT_TX_DESCRIPTORS, &dev_info,
+                               iface_sends_pkts)
+                     : ConfigSetTxDescriptors(iconf, entry_str, &dev_info, iface_sends_pkts);
     if (retval < 0)
         SCReturnInt(retval);
 
-    // currently only mapping "1 thread == 1 RX (and 1 TX queue in IPS mode)" is supported
+    // currently only mapping "1 thread == 1 RX (and 1 TX) queue" is supported
     retval = ConfigSetRxQueues(iconf, iconf->threads, dev_info.max_rx_queues);
     if (retval < 0) {
         SCLogError("%s: too many threads configured - reduce thread count to: %" PRIu16,
@@ -988,7 +1012,7 @@ static int ConfigLoad(DPDKIfaceConfig *iconf, const char *iface)
         SCReturnInt(retval);
     }
 
-    // currently only mapping "1 thread == 1 RX (and 1 TX queue in IPS mode)" is supported
+    // a TX queue per thread, unless TX descriptors are 0 (possible in IDS mode only)
     uint16_t tx_queues = iconf->nb_tx_desc > 0 ? iconf->threads : 0;
     retval = ConfigSetTxQueues(iconf, tx_queues, dev_info.max_tx_queues, iface_sends_pkts);
     if (retval < 0) {
@@ -1581,6 +1605,8 @@ static int DeviceConfigureQueues(DPDKIfaceConfig *iconf, const struct rte_eth_de
         if (retval < 0) {
             SCLogError("%s: failed to setup TX queue %u: %s", iconf->iface, queue_id,
                     rte_strerror(-retval));
+            DPDKLogTxQueuesHint(
+                    iconf->iface, iconf->nb_tx_queues, iconf->copy_mode != DPDK_COPY_MODE_NONE);
             retval = -1; // the error code explained, informing about failure
             goto cleanup;
         }
@@ -1787,6 +1813,8 @@ static int DeviceConfigure(DPDKIfaceConfig *iconf)
     if (iconf->nb_tx_queues > dev_info.max_tx_queues) {
         SCLogError("%s: configured TX queues %u is higher than device maximum (%" PRIu16 ")",
                 iconf->iface, iconf->nb_tx_queues, dev_info.max_tx_queues);
+        DPDKLogTxQueuesHint(
+                iconf->iface, iconf->nb_tx_queues, iconf->copy_mode != DPDK_COPY_MODE_NONE);
         SCReturnInt(-ERANGE);
     }
 
@@ -1805,6 +1833,8 @@ static int DeviceConfigure(DPDKIfaceConfig *iconf)
             iconf->port_id, iconf->nb_rx_queues, iconf->nb_tx_queues, &port_conf);
     if (retval < 0) {
         SCLogError("%s: failed to configure the device: %s", iconf->iface, rte_strerror(-retval));
+        DPDKLogTxQueuesHint(
+                iconf->iface, iconf->nb_tx_queues, iconf->copy_mode != DPDK_COPY_MODE_NONE);
         SCReturnInt(retval);
     }
 

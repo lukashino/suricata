@@ -127,4 +127,25 @@ const char *DPDKGetPortNameByPortID(uint16_t pid)
     return dev_name;
 }
 
+/**
+ * \brief After a port failed to configure, set up its TX queues or start, tell
+ *        how the TX queues of a port that only receives can be changed
+ *
+ * Some drivers need TX queues on such a port, others cannot set them up. With
+ * TX queues set up, they are only one possible cause of the failure.
+ */
+void DPDKLogTxQueuesHint(const char *iface, uint16_t nb_tx_queues, bool sends_pkts)
+{
+    if (nb_tx_queues == 0) {
+        SCLogError("%s: no TX queues are set up, the device may need them even in IDS mode: set "
+                   "tx-descriptors to \"auto\" and use no more threads than the device has TX "
+                   "queues",
+                iface);
+    } else if (!sends_pkts) {
+        SCLogNotice("%s: TX queues stay unused in IDS mode: if the device cannot set them up, set "
+                    "tx-descriptors to 0 for no TX queues",
+                iface);
+    }
+}
+
 #endif /* HAVE_DPDK */

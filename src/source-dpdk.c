@@ -1108,6 +1108,8 @@ static TmEcode ReceiveDPDKThreadInit(ThreadVars *tv, const void *initdata, void 
         if (retval < 0) {
             SCLogError("%s: error (%s) during device startup", dpdk_config->iface,
                     rte_strerror(-retval));
+            DPDKLogTxQueuesHint(dpdk_config->iface, dpdk_config->nb_tx_queues,
+                    dpdk_config->copy_mode != DPDK_COPY_MODE_NONE);
             goto fail;
         }
 
