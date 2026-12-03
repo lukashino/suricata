@@ -926,6 +926,8 @@ option 'cpu' you can set the numbers of the CPU's/cores which will run the
 threads from that set. You can set this option to 'all', use a range (0-3) or a
 comma separated list (0,1). CPU numbers start at 0 and must exist on the
 system.
+The option 'all' considers all available CPU cores but also respects affinity
+masks, when possible (e.g. ``taskset`` or CPU set of a container).
 The option 'mode' can be set to 'balanced' or
 'exclusive'. When set to 'balanced', the individual threads can be processed by
 all cores set in the option 'cpu'. If the option 'mode' is set to 'exclusive',

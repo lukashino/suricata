@@ -392,7 +392,7 @@ A sample configuration for pure XDP load balancing could look like ::
     cluster-type: cluster_cpu
     xdp-mode: driver
     xdp-filter-file:  /usr/libexec/suricata/ebpf/xdp_lb.bpf
-    xdp-cpu-redirect: ["1-17"] # or ["all"] to load balance on all CPUs
+    xdp-cpu-redirect: ["1-17"] # or ["all"] to load balance on all CPUs Suricata is started on
     ring-size: 200000
 
 It is possible to use `xdp_monitor` to have information about the behavior of CPU redirect. This

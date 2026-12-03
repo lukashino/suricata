@@ -208,18 +208,26 @@ ThreadsAffinityType *AffinityTypeGetOrCreateByIfaceOrCpuset(
 }
 
 #if !defined __CYGWIN__ && !defined OS_WIN32 && !defined __OpenBSD__ && !defined __sun
+static void AffinityCallback(int i, void *data)
+{
+    CPU_SET(i, (cpu_set_t *)data);
+}
+
 static void AffinitySetupInit(void)
 {
     int i, j;
     int ncpu = UtilCpuGetNumProcessorsOnline();
 
     SCLogDebug("Initialize CPU affinity setup");
-    /* be conservative relatively to OS: use all cpus by default */
+    /* be conservative relatively to OS: use all cpus by default, the same
+     * ones as "all" */
     for (i = 0; i < MAX_CPU_SET; i++) {
         cpu_set_t *cs = &thread_affinity[i].cpu_set;
         CPU_ZERO(cs);
-        for (j = 0; j < ncpu; j++) {
-            CPU_SET(j, cs);
+        if (UtilCpuForEachAllowed(AffinityCallback, cs) == 0) {
+            for (j = 0; j < ncpu; j++) {
+                CPU_SET(j, cs);
+            }
         }
         SCMutexInit(&thread_affinity[i].taf_mutex, NULL);
     }
@@ -262,6 +270,11 @@ int AffinityBuildCpusetWithCallback(
             max--;
         }
         if (!strcmp(lnode->val, "all")) {
+            /* the CPUs Suricata can run on, the CPUs up to the online CPU
+             * count where they are not known */
+            if (UtilCpuForEachAllowed(Callback, data) > 0) {
+                break;
+            }
             a = 0;
             b = MIN(max, max_id);
             stop = 1;
@@ -298,11 +311,6 @@ int AffinityBuildCpusetWithCallback(
         }
     }
     return 0;
-}
-
-static void AffinityCallback(int i, void *data)
-{
-    CPU_SET(i, (cpu_set_t *)data);
 }
 
 static int BuildCpuset(const char *name, SCConfNode *node, cpu_set_t *cpu)
@@ -2068,6 +2076,74 @@ static int ThreadingAffinityTest32(void)
     PASS;
 }
 
+/**
+ * \brief "all" and the CPU sets that are not configured stand for the CPUs
+ * of the CPU affinity mask of the process, e.g. CPUs 0, 2 and 3 of 4 CPUs
+ * with CPU 1 offline
+ */
+static int ThreadingAffinityTest33(void)
+{
+    const char *config = "%YAML 1.1\n"
+                         "---\n"
+                         "threading:\n"
+                         "  cpu-affinity:\n"
+                         "    worker-cpu-set:\n"
+                         "      cpu: [ \"all\" ]\n"
+                         "      prio:\n"
+                         "        high: [ \"all\" ]\n";
+
+    int ret = AffinityTestInitCpus(config, 4, 3, BIT_U64(0) | BIT_U64(2) | BIT_U64(3));
+    FAIL_IF(ret < 0);
+
+    ThreadsAffinityType *worker_taf = &thread_affinity[WORKER_CPU_SET];
+    FAIL_IF_NOT(CPU_ISSET(0, &worker_taf->cpu_set));
+    FAIL_IF(CPU_ISSET(1, &worker_taf->cpu_set));
+    FAIL_IF_NOT(CPU_ISSET(2, &worker_taf->cpu_set));
+    FAIL_IF_NOT(CPU_ISSET(3, &worker_taf->cpu_set));
+    FAIL_IF_NOT(CPU_COUNT(&worker_taf->cpu_set) == 3);
+    FAIL_IF_NOT(AffinityGetAffinedCPUNum(worker_taf) == 3);
+    FAIL_IF(CPU_ISSET(1, &worker_taf->hiprio_cpu));
+    FAIL_IF_NOT(CPU_COUNT(&worker_taf->hiprio_cpu) == 3);
+
+    ThreadsAffinityType *mgmt_taf = &thread_affinity[MANAGEMENT_CPU_SET];
+    FAIL_IF(CPU_ISSET(1, &mgmt_taf->cpu_set));
+    FAIL_IF_NOT(CPU_COUNT(&mgmt_taf->cpu_set) == 3);
+
+    PASS;
+}
+
+/**
+ * \brief "all" stands for the CPUs of the CPU affinity mask of the process
+ * also if they are above the CPU counts, e.g. in a container limited to CPUs
+ * 8-11
+ */
+static int ThreadingAffinityTest34(void)
+{
+    const char *config = "%YAML 1.1\n"
+                         "---\n"
+                         "threading:\n"
+                         "  cpu-affinity:\n"
+                         "    management-cpu-set:\n"
+                         "      cpu: [ 8 ]\n"
+                         "    worker-cpu-set:\n"
+                         "      cpu: [ \"all\" ]\n";
+
+    int ret = AffinityTestInitCpus(config, 4, 4, AFFINITY_TEST_CPUS_8_11);
+    FAIL_IF(ret < 0);
+
+    ThreadsAffinityType *worker_taf = &thread_affinity[WORKER_CPU_SET];
+    for (int cpu = 0; cpu < 8; cpu++) {
+        FAIL_IF(CPU_ISSET(cpu, &worker_taf->cpu_set));
+    }
+    for (int cpu = 8; cpu <= 11; cpu++) {
+        FAIL_IF_NOT(CPU_ISSET(cpu, &worker_taf->cpu_set));
+    }
+    FAIL_IF_NOT(CPU_COUNT(&worker_taf->cpu_set) == 4);
+    FAIL_IF_NOT(AffinityGetAffinedCPUNum(worker_taf) == 4);
+
+    PASS;
+}
+
 #endif /* defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) */
 
 /**
@@ -2108,6 +2184,8 @@ void AffinityRegisterTests(void)
     UtRegisterTest("ThreadingAffinityTest30", ThreadingAffinityTest30);
     UtRegisterTest("ThreadingAffinityTest31", ThreadingAffinityTest31);
     UtRegisterTest("ThreadingAffinityTest32", ThreadingAffinityTest32);
+    UtRegisterTest("ThreadingAffinityTest33", ThreadingAffinityTest33);
+    UtRegisterTest("ThreadingAffinityTest34", ThreadingAffinityTest34);
 #endif /* defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) */
 }
 
