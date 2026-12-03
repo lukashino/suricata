@@ -52,15 +52,18 @@
 #endif
 
 #ifdef UNITTESTS
+/* CPUs of the simulated CPU affinity mask, one bit per CPU */
+#define UNITTEST_CPUS_ALLOWED_MAX 64
+
 static uint16_t unittest_cpus_configured = 0;
 static uint16_t unittest_cpus_online = 0;
-static int32_t unittest_cpus_max_allowed = -1;
+static uint64_t unittest_cpus_allowed = 0;
 
-void UtilCpuSetNumProcessorsForTests(uint16_t configured, uint16_t online, int32_t max_allowed)
+void UtilCpuSetNumProcessorsForTests(uint16_t configured, uint16_t online, uint64_t allowed)
 {
     unittest_cpus_configured = configured;
     unittest_cpus_online = online;
-    unittest_cpus_max_allowed = max_allowed;
+    unittest_cpus_allowed = allowed;
 }
 #endif
 
@@ -193,7 +196,12 @@ int32_t UtilCpuGetMaxAllowedCpu(void)
 {
 #ifdef UNITTESTS
     if (unittest_cpus_configured > 0 || unittest_cpus_online > 0) {
-        return unittest_cpus_max_allowed;
+        for (int cpu = UNITTEST_CPUS_ALLOWED_MAX - 1; cpu >= 0; cpu--) {
+            if (unittest_cpus_allowed & BIT_U64(cpu)) {
+                return cpu;
+            }
+        }
+        return -1;
     }
 #endif
 #if defined(__linux__)
@@ -207,6 +215,57 @@ int32_t UtilCpuGetMaxAllowedCpu(void)
     }
 #endif
     return -1;
+}
+
+/**
+ * \brief Call a function for each CPU of the CPU affinity mask of the
+ *        process, the CPUs Suricata can run on
+ *
+ * \param Callback function to call with the CPU ID, NULL to only count
+ * \param data passed to the callback
+ *
+ * \retval number of the CPUs, 0 if not known
+ */
+uint16_t UtilCpuForEachAllowed(void (*Callback)(int cpu, void *data), void *data)
+{
+    uint16_t cnt = 0;
+#ifdef UNITTESTS
+    if (unittest_cpus_configured > 0 || unittest_cpus_online > 0) {
+        for (int cpu = 0; cpu < UNITTEST_CPUS_ALLOWED_MAX; cpu++) {
+            if (unittest_cpus_allowed & BIT_U64(cpu)) {
+                if (Callback != NULL) {
+                    Callback(cpu, data);
+                }
+                cnt++;
+            }
+        }
+        return cnt;
+    }
+#endif
+#if defined(__linux__)
+    const cpu_set_t *set = UtilCpuGetAllowedSet();
+    if (set != NULL) {
+        for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
+            if (CPU_ISSET(cpu, set)) {
+                if (Callback != NULL) {
+                    Callback(cpu, data);
+                }
+                cnt++;
+            }
+        }
+    }
+#endif
+    return cnt;
+}
+
+/**
+ * \brief Get the number of CPUs Suricata can run on: the CPUs of the CPU
+ *        affinity mask of the process, the online CPUs if it is not known
+ */
+uint16_t UtilCpuGetNumProcessorsAllowed(void)
+{
+    uint16_t cnt = UtilCpuForEachAllowed(NULL, NULL);
+    return cnt > 0 ? cnt : UtilCpuGetNumProcessorsOnline();
 }
 
 /**
