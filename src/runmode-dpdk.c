@@ -405,7 +405,7 @@ static int ConfigSetThreads(DPDKIfaceConfig *iconf, const char *entry_str)
         SCReturnInt(-EINVAL);
     }
     uint16_t sched_cpus = AffinityGetAffinedCPUNum(wtaf);
-    if (sched_cpus == UtilCpuGetNumProcessorsOnline()) {
+    if (sched_cpus == UtilCpuGetNumProcessorsAllowed()) {
         SCLogWarning(
                 "\"all\" specified in worker CPU cores affinity, excluding management threads");
         AffinityCpusSubtract(wtaf, mtaf);

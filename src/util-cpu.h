@@ -28,7 +28,10 @@
 uint16_t UtilCpuGetNumProcessorsConfigured(void);
 /* Processors online: */
 uint16_t UtilCpuGetNumProcessorsOnline(void);
+/* Processors of the CPU affinity mask of the process: */
 int32_t UtilCpuGetMaxAllowedCpu(void);
+uint16_t UtilCpuForEachAllowed(void (*Callback)(int cpu, void *data), void *data);
+uint16_t UtilCpuGetNumProcessorsAllowed(void);
 
 void UtilCpuPrintSummary(void);
 
@@ -44,8 +47,11 @@ void UtilCpuEnableSparcMisalignEmulation(void);
 #define UTIL_CPU_UT_NUM_CPUS 4
 
 /** \brief Simulate the CPUs of the system.
- *         0 (-1 for max_allowed) restores the system values. */
-void UtilCpuSetNumProcessorsForTests(uint16_t configured, uint16_t online, int32_t max_allowed);
+ *  \param allowed CPUs of the process CPU affinity mask, bit 0 is CPU 0;
+ *                 0 if the mask is not known
+ *
+ *  0 as the CPU counts restores the system values. */
+void UtilCpuSetNumProcessorsForTests(uint16_t configured, uint16_t online, uint64_t allowed);
 #endif
 
 #endif /* SURICATA_UTIL_CPU_H */

@@ -246,6 +246,15 @@ Other Changes
   in the ``interface-specific-cpu-set`` of an interface that is not used.
 - A CPU number the system does not have in the AF_PACKET ``xdp-cpu-redirect``
   list disables the XDP CPU redirect, with a warning.
+- On Linux, ``all`` in the ``threading.cpu-affinity`` CPU lists and in the
+  AF_PACKET ``xdp-cpu-redirect`` list now stands for the CPUs of the CPU
+  affinity mask Suricata is started with, as limited by e.g. ``taskset``, the
+  systemd ``CPUAffinity`` setting or the CPU set of a container. It used to
+  stand for the CPUs 0 to N-1, N being the number of online CPUs. The CPU sets
+  that are not configured use the same CPUs. Outside of the DPDK runmode the
+  default number of threads still follows the number of online CPUs, set
+  ``threads`` when Suricata is started on fewer CPUs. See
+  :ref:`suricata-yaml-threading`.
 
 Changes for Library Users and Plugin Developers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
