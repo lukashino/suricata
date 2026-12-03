@@ -248,6 +248,14 @@ Other Changes
   default number of threads still follows the number of online CPUs, set
   ``threads`` when Suricata is started on fewer CPUs. See
   :ref:`suricata-yaml-threading`.
+- A ``threading.cpu-affinity`` CPU set without the ``cpu`` option, e.g. one
+  that only sets ``threads``, uses the same CPUs as ``all``, and an
+  ``interface-specific-cpu-set`` entry without it uses the CPUs of its CPU
+  set. They used to get no CPUs, which pinned all their threads to CPU 0 in
+  the ``exclusive`` mode. The DPDK runmode keeps the management CPUs out of an
+  ``all`` worker CPU set, so with a ``management-cpu-set`` without ``cpu`` no
+  CPUs are left for the workers and Suricata does not start: set its ``cpu``
+  option.
 
 Changes for Library Users and Plugin Developers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

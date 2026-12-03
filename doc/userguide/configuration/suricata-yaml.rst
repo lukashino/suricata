@@ -929,10 +929,12 @@ system. On Linux, 'all' stands for the CPUs Suricata is started on: the CPU
 affinity mask of the process, as limited by e.g. ``taskset``, the systemd
 ``CPUAffinity`` setting or the CPU set of a container. On other systems it
 stands for the CPUs 0 to N-1, N being the number of online CPUs. A set that is
-not configured uses the same CPUs. With ``set-cpu-affinity`` enabled, Suricata
-does not start on a CPU number the system does not have, an unknown CPU set
-name or a malformed CPU range, mode, priority or thread count, also in the
-``interface-specific-cpu-set`` of an interface that is not used.
+not configured or has no 'cpu' option uses the same CPUs, an
+``interface-specific-cpu-set`` entry without it uses the CPUs of its set. With
+``set-cpu-affinity`` enabled, Suricata does not start on a CPU number the
+system does not have, an unknown CPU set name or a malformed CPU range, mode,
+priority or thread count, also in the ``interface-specific-cpu-set`` of an
+interface that is not used.
 The option 'mode' can be set to 'balanced' or
 'exclusive'. When set to 'balanced', the individual threads can be processed by
 all cores set in the option 'cpu'. If the option 'mode' is set to 'exclusive',
