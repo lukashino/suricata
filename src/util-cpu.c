@@ -51,6 +51,30 @@
 #define SYSCONF_NPROCESSORS_MAX_COMPAT
 #endif
 
+#if defined(__linux__)
+/**
+ * \brief Get the CPU affinity mask Suricata was started with
+ *
+ * The mask is read on the first call, which UtilCpuPrintSummary() makes at
+ * startup. Later the calling thread can be pinned, as the main thread is by
+ * the DPDK EAL initialization, and its mask is not the one of the process.
+ *
+ * \retval the mask, NULL if not known
+ */
+static const cpu_set_t *UtilCpuGetAllowedSet(void)
+{
+    static cpu_set_t set;
+    static bool loaded = false;
+    static bool known = false;
+    if (!loaded) {
+        CPU_ZERO(&set);
+        known = (sched_getaffinity(0, sizeof(set), &set) == 0);
+        loaded = true;
+    }
+    return known ? &set : NULL;
+}
+#endif
+
 /**
  * \brief Get the number of cpus configured in the system
  * \retval 0 if the syscall is not available or we have an error;
@@ -135,7 +159,69 @@ uint16_t UtilCpuGetNumProcessorsOnline(void)
 }
 
 /**
- * \brief Print a summary of CPUs detected (configured and online)
+ * \brief Get the highest CPU of the CPU affinity mask of the process
+ *
+ * Some libcs, like musl, count only the CPUs of this mask as configured,
+ * e.g. 4 in a container limited to CPUs 8-11.
+ *
+ * \retval the CPU ID, -1 if not known
+ */
+int32_t UtilCpuGetMaxAllowedCpu(void)
+{
+#if defined(__linux__)
+    const cpu_set_t *set = UtilCpuGetAllowedSet();
+    if (set != NULL) {
+        for (int cpu = CPU_SETSIZE - 1; cpu >= 0; cpu--) {
+            if (CPU_ISSET(cpu, set)) {
+                return cpu;
+            }
+        }
+    }
+#endif
+    return -1;
+}
+
+/**
+ * \brief Call a function for each CPU of the CPU affinity mask of the
+ *        process, the CPUs Suricata can run on
+ *
+ * \param Callback function to call with the CPU ID, NULL to only count
+ * \param data passed to the callback
+ *
+ * \retval number of the CPUs, 0 if not known
+ */
+uint16_t UtilCpuForEachAllowed(void (*Callback)(int cpu, void *data), void *data)
+{
+    uint16_t cnt = 0;
+#if defined(__linux__)
+    const cpu_set_t *set = UtilCpuGetAllowedSet();
+    if (set != NULL) {
+        for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
+            if (CPU_ISSET(cpu, set)) {
+                if (Callback != NULL) {
+                    Callback(cpu, data);
+                }
+                cnt++;
+            }
+        }
+    }
+#endif
+    return cnt;
+}
+
+/**
+ * \brief Get the number of CPUs Suricata can run on: the CPUs of the CPU
+ *        affinity mask of the process, the online CPUs if it is not known
+ */
+uint16_t UtilCpuGetNumProcessorsAllowed(void)
+{
+    uint16_t cnt = UtilCpuForEachAllowed(NULL, NULL);
+    return cnt > 0 ? cnt : UtilCpuGetNumProcessorsOnline();
+}
+
+/**
+ * \brief Print a summary of CPUs detected (configured, online and of the CPU
+ *        affinity mask of the process)
  */
 void UtilCpuPrintSummary(void)
 {
@@ -147,6 +233,12 @@ void UtilCpuPrintSummary(void)
         SCLogDebug("CPUs configured: %"PRIu16, cpus_conf);
     if (cpus_online > 0)
         SCLogInfo("CPUs/cores online: %"PRIu16, cpus_online);
+#if defined(__linux__)
+    const cpu_set_t *allowed = UtilCpuGetAllowedSet();
+    if (allowed != NULL && CPU_COUNT(allowed) != cpus_online) {
+        SCLogInfo("CPUs/cores in the CPU affinity mask: %d", CPU_COUNT(allowed));
+    }
+#endif
     if (cpus_online == 0 && cpus_conf == 0)
         SCLogInfo("Couldn't retrieve any information of CPU's, please, send your operating "
                   "system info and check util-cpu.{c,h}");

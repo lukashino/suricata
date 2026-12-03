@@ -28,6 +28,10 @@
 uint16_t UtilCpuGetNumProcessorsConfigured(void);
 /* Processors online: */
 uint16_t UtilCpuGetNumProcessorsOnline(void);
+/* Processors of the CPU affinity mask of the process: */
+int32_t UtilCpuGetMaxAllowedCpu(void);
+uint16_t UtilCpuForEachAllowed(void (*Callback)(int cpu, void *data), void *data);
+uint16_t UtilCpuGetNumProcessorsAllowed(void);
 
 void UtilCpuPrintSummary(void);
 
