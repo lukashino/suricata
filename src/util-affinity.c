@@ -336,16 +336,26 @@ static const char *GetAffinitySetName(const char *val)
 
 /**
  * \brief Set up CPU sets for the given affinity type.
+ *
+ * Without the 'cpu' node a CPU set keeps its default CPUs, the same ones as
+ * "all", and an interface-specific set uses the CPUs of its CPU set.
+ *
  * \retval 0 on success, -EINVAL on parse error, -ERANGE on HW incompatibility
  */
 static int SetupCpuSets(ThreadsAffinityType *taf, SCConfNode *affinity, const char *setname)
 {
-    CPU_ZERO(&taf->cpu_set);
     SCConfNode *cpu_node = SCConfNodeLookupChild(affinity, "cpu");
     if (cpu_node == NULL) {
-        SCLogWarning("Unable to find 'cpu' node for set %s", setname);
+        if (taf->parent != NULL) {
+            taf->cpu_set = taf->parent->cpu_set;
+            SCLogConfig(
+                    "No 'cpu' node for set %s, using the CPUs of %s", setname, taf->parent->name);
+        } else {
+            SCLogConfig("No 'cpu' node for set %s, keeping its CPUs", setname);
+        }
         return 0;
     }
+    CPU_ZERO(&taf->cpu_set);
     return BuildCpuset(setname, cpu_node, &taf->cpu_set);
 }
 
@@ -2144,6 +2154,61 @@ static int ThreadingAffinityTest34(void)
     PASS;
 }
 
+/**
+ * \brief A CPU set without the cpu list uses the same CPUs as "all", e.g. a
+ * set that only fixes the number of threads
+ */
+static int ThreadingAffinityTest35(void)
+{
+    const char *config = "%YAML 1.1\n"
+                         "---\n"
+                         "threading:\n"
+                         "  cpu-affinity:\n"
+                         "    worker-cpu-set:\n"
+                         "      threads: 4\n";
+
+    int ret = AffinityTestInitCpus(config, 4, 3, BIT_U64(0) | BIT_U64(2) | BIT_U64(3));
+    FAIL_IF(ret < 0);
+
+    ThreadsAffinityType *worker_taf = &thread_affinity[WORKER_CPU_SET];
+    FAIL_IF_NOT(worker_taf->nb_threads == 4);
+    FAIL_IF(CPU_ISSET(1, &worker_taf->cpu_set));
+    FAIL_IF_NOT(CPU_COUNT(&worker_taf->cpu_set) == 3);
+    FAIL_IF_NOT(AffinityGetAffinedCPUNum(worker_taf) == 3);
+
+    PASS;
+}
+
+/**
+ * \brief An interface-specific CPU set without the cpu list uses the CPUs of
+ * its CPU set
+ */
+static int ThreadingAffinityTest36(void)
+{
+    const char *config = "%YAML 1.1\n"
+                         "---\n"
+                         "threading:\n"
+                         "  cpu-affinity:\n"
+                         "    worker-cpu-set:\n"
+                         "      cpu: [ 1, 2 ]\n"
+                         "      interface-specific-cpu-set:\n"
+                         "        - interface: \"eth0\"\n"
+                         "          mode: \"balanced\"\n";
+
+    int ret = AffinityTestInit(config);
+    FAIL_IF(ret < 0);
+
+    ThreadsAffinityType *worker_taf = &thread_affinity[WORKER_CPU_SET];
+    FAIL_IF_NOT(worker_taf->nb_children == 1);
+    ThreadsAffinityType *iface_taf = worker_taf->children[0];
+    FAIL_IF_NOT(iface_taf->mode_flag == BALANCED_AFFINITY);
+    FAIL_IF_NOT(CPU_ISSET(1, &iface_taf->cpu_set));
+    FAIL_IF_NOT(CPU_ISSET(2, &iface_taf->cpu_set));
+    FAIL_IF_NOT(CPU_COUNT(&iface_taf->cpu_set) == 2);
+
+    PASS;
+}
+
 #endif /* defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) */
 
 /**
@@ -2186,6 +2251,8 @@ void AffinityRegisterTests(void)
     UtRegisterTest("ThreadingAffinityTest32", ThreadingAffinityTest32);
     UtRegisterTest("ThreadingAffinityTest33", ThreadingAffinityTest33);
     UtRegisterTest("ThreadingAffinityTest34", ThreadingAffinityTest34);
+    UtRegisterTest("ThreadingAffinityTest35", ThreadingAffinityTest35);
+    UtRegisterTest("ThreadingAffinityTest36", ThreadingAffinityTest36);
 #endif /* defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) */
 }
 
